@@ -4,14 +4,15 @@
 <title>BIN Analyser | Nightfall Automotive</title>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<meta name="theme-color" content="#20242d" />
+<meta name="theme-color" content="#000000" />
 <meta name="description" content="Compare an original ECU calibration with a Stage 1 file and see the torque limiter change. By Nightfall Automotive." />
-<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v=20261107e" />
-<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png?v=20261107e" />
-<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=20261107e" />
-<link rel="stylesheet" href="/static/style.css?v=20261107e" />
-<script src="/static/star-border.js?v=20261107e"></script>
-<script src="/static/theme.js?v=20261107e" defer></script>
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png?v=20261212b" />
+<link rel="icon" type="image/png" sizes="16x16" href="/static/favicon-16.png?v=20261212b" />
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=20261212b" />
+<link rel="stylesheet" href="/static/style.css?v=20261212b" />
+<script src="/static/star-border.js?v=20261212b"></script>
+<script src="/static/theme.js?v=20261212b" defer></script>
+<script src="/static/matrix-rain.js?v=20261212b" defer></script>
 </head>
 <body>
 <div class="page">
@@ -87,6 +88,53 @@
 						<summary>On/off switches flipped</summary>
 						<ul id="switch-list" class="switch-list"></ul>
 					</details>
+				</div>
+			</section>
+
+			<section class="panel" id="file-graph-panel" aria-labelledby="file-graph-title" hidden>
+				<div class="panel-body">
+					<div class="chart-header">
+						<div>
+							<h2 class="chart-title" id="file-graph-title">File graph</h2>
+							<p class="chart-note" id="fg-note">The whole file as one line, like the 2D view in WinOLS. Maps show up as repeating shapes; the marks are what the tune changed. Click anywhere to look closer.</p>
+						</div>
+						<div class="legend">
+							<div class="legend-item" id="fg-legend-ori"><span class="legend-line ori-line"></span>ORI</div>
+							<div class="legend-item" id="fg-legend-mod"><span class="legend-line stage-line"></span>MODIFIED</div>
+							<div class="legend-item"><span class="legend-line fg-change-line"></span>CHANGED</div>
+						</div>
+					</div>
+
+					<div class="fg-toolbar">
+						<div class="fg-segment" role="group" aria-label="Byte order">
+							<button type="button" class="fg-seg-button" id="fg-lohi" aria-pressed="true">16-bit Lo-Hi</button>
+							<button type="button" class="fg-seg-button" id="fg-hilo" aria-pressed="false">16-bit Hi-Lo</button>
+						</div>
+						<span id="fg-order-note" class="selector-note"></span>
+					</div>
+
+					<div class="fg-canvas-wrap">
+						<canvas id="fg-overview" class="fg-overview" role="img" aria-label="Graph of the whole file"></canvas>
+					</div>
+
+					<div class="fg-nav">
+						<button type="button" class="fg-button" id="fg-prev">‹ Previous change</button>
+						<span id="fg-position" class="fg-position" aria-live="polite"></span>
+						<button type="button" class="fg-button" id="fg-next">Next change ›</button>
+					</div>
+
+					<div class="fg-canvas-wrap">
+						<canvas id="fg-detail" class="fg-detail" role="img" aria-label="Close-up of the selected part of the file" tabindex="0"></canvas>
+					</div>
+
+					<div class="fg-footer">
+						<p id="fg-readout" class="selector-note">Point at the close-up to see each value. Arrow keys move along.</p>
+						<div class="fg-zoom" role="group" aria-label="Zoom">
+							<button type="button" class="fg-button fg-icon" id="fg-zoom-out" aria-label="Show more of the file">−</button>
+							<span id="fg-span" class="fg-span"></span>
+							<button type="button" class="fg-button fg-icon" id="fg-zoom-in" aria-label="Show less of the file">+</button>
+						</div>
+					</div>
 				</div>
 			</section>
 
@@ -167,6 +215,7 @@
 	</footer>
 </div>
 
-<script src="/static/app.js?v=20261107e"></script>
+<script src="/static/file-graph.js?v=20261212b"></script>
+<script src="/static/app.js?v=20261212b"></script>
 </body>
 </html>

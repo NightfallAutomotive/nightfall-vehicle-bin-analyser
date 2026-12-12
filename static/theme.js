@@ -16,7 +16,7 @@
 		var m = mode();
 		root.setAttribute("data-mode", m);
 		button.setAttribute("aria-label", m === "light" ? "Switch to dark mode" : "Switch to light mode");
-		if (themeMeta) themeMeta.setAttribute("content", m === "light" ? "#e5e9f0" : "#20242d");
+		if (themeMeta) themeMeta.setAttribute("content", m === "light" ? "#e5e9f0" : "#000000");
 	}
 
 	button.addEventListener("click", function () {
