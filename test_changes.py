@@ -32,6 +32,18 @@ def test_software_id_is_kept_by_the_modified_file():
     assert software_ids(read("edc17c56_mod.bin"))[0] == "1037550602"
 
 
+def test_changed_areas_are_listed_for_the_file_graph():
+    ori, mod = read("edc17c56_ori.bin"), read("edc17c56_mod.bin")
+    regions = x5_changes()["regions"]
+    assert len(regions) == x5_changes()["changed_regions"]
+    assert sum(r["length"] for r in regions) == x5_changes()["changed_bytes"]
+    for r in regions:
+        # each area starts and ends on a changed byte, inside the file
+        assert 0 <= r["offset"] and r["offset"] + r["length"] <= len(ori)
+        assert ori[r["offset"]] != mod[r["offset"]]
+        assert ori[r["offset"] + r["length"] - 1] != mod[r["offset"] + r["length"] - 1]
+
+
 def test_bmw_fault_checks_and_codes():
     faults = x5_changes()["faults"]
     assert faults["verified"]

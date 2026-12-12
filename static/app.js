@@ -31,6 +31,9 @@ button.addEventListener("click", async () => {
     // One file on its own is checked against the library of stock originals
     const single = !stageInput.files[0];
 
+    // Kept for the file graph, in case the choice changes while this runs
+    const files = { ori: oriInput.files[0], mod: stageInput.files[0] || null };
+
     button.disabled = true;
     statusText.textContent = single ? "Analysing file..." : "Analysing BINs...";
 
@@ -85,6 +88,12 @@ button.addEventListener("click", async () => {
         }
 
         renderResults(result);
+
+        // The graph is extra: if it can't be drawn, the results still stand
+        window.fileGraph.show(result, files).catch(graphError => {
+            console.error(graphError);
+            document.getElementById("file-graph-panel").hidden = true;
+        });
 
         statusText.textContent =
             "Analysis complete.";

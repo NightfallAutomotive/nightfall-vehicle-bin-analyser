@@ -42,6 +42,8 @@ SPEED_ROUND_TO = 5
 SPEED_MAX_DISTINCT = 2
 # Without the class cross-check, fewer changed masks than this are noise
 FAULT_MIN_UNVERIFIED = 10
+# Most changed areas listed for the file graph (a whole-file rewrite could have thousands)
+MAX_GRAPH_REGIONS = 5000
 
 DEFAULT_LIBRARY = Path(__file__).parent / "library"
 
@@ -275,6 +277,9 @@ def describe_changes(ori, mod):
     return {
         "changed_bytes": sum(r["length"] for r in regions),
         "changed_regions": len(regions),
+        # Where the changes are, for the file graph on the page. Capped so a
+        # file changed everywhere can't make a huge reply.
+        "regions": regions[:MAX_GRAPH_REGIONS],
         "summary": summary,
         "faults": faults,
         "speed_limits": speeds,
