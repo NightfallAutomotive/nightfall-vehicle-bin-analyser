@@ -298,7 +298,7 @@ def pattern_checks(data):
     1000 Nm line). Lone RPM curves are too easily confused with other data
     to report without a comparison.
     """
-    limiters = [lim for lim in find_bosch_limiters(data) if lim["kind"] == "map"]
+    limiters = [lim for lim in find_bosch_limiters(data) if lim["kind"] != "curve"]
     findings = []
     for lim in limiters[:4]:
         where = f"0x{lim['offset']:X}"
@@ -306,10 +306,11 @@ def pattern_checks(data):
         if lim["removed"]:
             findings.append(f"Torque limiter at {where} is switched off (set to 1000 Nm){copies}")
         else:
+            condition = (f"{lim['pressure_hpa']} hPa" if lim["pressure_hpa"]
+                         else f"strongest of {lim['variants']} coding variants")
             findings.append(
                 f"Torque limiter at {where}{copies} allows up to "
-                f"{lim['peak_nm']:g} Nm (peak at {lim['peak_rpm']} RPM, "
-                f"{lim['pressure_hpa']} hPa)"
+                f"{lim['peak_nm']:g} Nm (peak at {lim['peak_rpm']} RPM, {condition})"
             )
     if not findings:
         findings.append("No torque limiter map recognised in this file.")

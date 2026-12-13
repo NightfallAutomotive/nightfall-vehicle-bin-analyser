@@ -849,6 +849,70 @@ def read_pressure_torque_map(data, off, layout=BOSCH_LAYOUTS[0]):
     }
 
 
+# Some engines (VAG EDC17C50/C56 V6 TDI) limit torque by RPM and coding
+# variant instead of pressure: one software serves several power versions.
+#   variant map (Map_Xs16Ys16Ws16): [n_rpm, n_variants, rpm axis, variant axis 0, 1, 2..., values]
+# Values are stored per RPM point, one per variant, so variant k's curve is
+# every n_variants-th value.
+_BOSCH_MAX_VARIANTS = 8
+
+
+def read_variant_torque_map(data, off, layout=BOSCH_LAYOUTS[0]):
+    """Parse an inline Bosch RPM x coding variant torque map at off, or return None."""
+    if off + 4 > len(data):
+        return None
+    e = layout["endian"]
+    nx, ny = struct.unpack_from(e + "hh", data, off)
+    if not (8 <= nx <= _BOSCH_MAX_Y and 2 <= ny <= _BOSCH_MAX_VARIANTS):
+        return None
+    end = off + 4 + 2 * (nx + ny) + 2 * nx * ny
+    if end > len(data):
+        return None
+    words = struct.unpack_from(f"{e}{nx + ny + nx * ny}h", data, off + 4)
+    rpm_raw, variants, values = words[:nx], words[nx:nx + ny], words[nx + ny:]
+    if list(variants) != list(range(ny)):
+        return None
+    rpm = [r * layout["rpm_per_count"] for r in rpm_raw]
+    if not _rpm_axis_ok(rpm) or not _torque_values_ok(values):
+        return None
+    return {
+        "kind": "variant_map",
+        "layout": layout,
+        "offset": off,
+        "values_offset": off + 4 + 2 * (nx + ny),
+        "axis_offset": off + 4,
+        "end": end,
+        "pressure": [],
+        "variants": list(variants),
+        "rpm": rpm,
+        "rows": [list(values[k::ny]) for k in range(ny)],
+    }
+
+
+def _map_header_at(data, off, e):
+    """True when off starts a Bosch map, [nx][ny][x axis][y axis][values],
+    with both axes rising."""
+    if off < 0 or off + 4 > len(data):
+        return False
+    nx, ny = struct.unpack_from(e + "hh", data, off)
+    if not (2 <= nx <= _BOSCH_MAX_Y and 2 <= ny <= _BOSCH_MAX_Y):
+        return False
+    if off + 4 + 2 * (nx + ny) > len(data):
+        return False
+    axes = struct.unpack_from(f"{e}{nx + ny}h", data, off + 4)
+    return _increasing(axes[:nx]) and _increasing(axes[nx:])
+
+
+def _inside_map(data, off, e):
+    """True when a "curve" at off is really part of a map. Read as a curve, a
+    map with its RPM axis first passes every check: from the map's first word
+    the second size word joins the RPM axis, and from its second word the
+    RPM axis is followed by the other axis. Either way the "torque" values
+    are the other axis or the map's own values (fuel, timing, ...).
+    Found by checking against Bosch EDC17 A2L map definitions."""
+    return _map_header_at(data, off, e) or _map_header_at(data, off - 2, e)
+
+
 def read_torque_curve(data, off, layout=BOSCH_LAYOUTS[0]):
     """Parse an inline Bosch RPM torque curve at off, or return None."""
     if off + 2 > len(data):
@@ -864,6 +928,8 @@ def read_torque_curve(data, off, layout=BOSCH_LAYOUTS[0]):
     rpm_raw, values = words[:n], words[n:]
     rpm = [r * layout["rpm_per_count"] for r in rpm_raw]
     if not _rpm_axis_ok(rpm) or not _torque_values_ok(values):
+        return None
+    if _inside_map(data, off, e):
         return None
     return {
         "kind": "curve",
@@ -917,17 +983,26 @@ def _bosch_limiter_result(o, s):
         return points
 
     is_map = o["kind"] == "map"
+    is_variant = o["kind"] == "variant_map"
     nx, ny = len(o["rows"]), len(o["rpm"])
     if is_map:
         curves = [
             {"label": f"{p} hPa", "points": curve(r)}
             for r, p in enumerate(o["pressure"])
         ]
+    elif is_variant:
+        curves = [{"label": f"Variant {v}", "points": curve(r)}
+                  for r, v in enumerate(o["variants"])]
     else:
         curves = [{"label": "RPM curve", "points": curve(0)}]
-    # For a map the highest pressure point covers sea level and is the limit
-    # that applies in normal driving.
-    points = curves[-1]["points"]
+    # For a pressure map the highest pressure point covers sea level and is
+    # the limit that applies in normal driving. Which coding variant a car
+    # uses isn't in the file, so show the strongest one.
+    shown = len(curves) - 1
+    if is_variant:
+        shown = max(range(len(curves)), key=lambda r: (
+            max((p["ori_torque_nm"] for p in curves[r]["points"]), default=0), -r))
+    points = curves[shown]["points"]
     ori_cells = [v for row in o["rows"] for v in row]
     stage_cells = [v for row in s["rows"] for v in row]
     changed = sum(a != b for a, b in zip(ori_cells, stage_cells))
@@ -948,8 +1023,9 @@ def _bosch_limiter_result(o, s):
         "columns": ny,
         "axis_offset": o["axis_offset"],
         "table_offset": o["values_offset"],
-        "row_axis_offset": o["offset"] + 4 if is_map else None,
-        "row_axis": o["pressure"],
+        "row_axis_offset": (o["offset"] + 4 if is_map
+                            else o["offset"] + 4 + 2 * ny if is_variant else None),
+        "row_axis": o["variants"] if is_variant else o["pressure"],
         "rpm_axis": rpm_axis,
         "score": 99.0,
         "axis_confidence": 99.0,
@@ -962,7 +1038,8 @@ def _bosch_limiter_result(o, s):
         "scale_source": "damos",
         "endian": "little" if o["layout"]["endian"] == "<" else "big",
         "ecu_family": o["layout"]["family"],
-        "layout": "bosch_inline_map" if is_map else "bosch_inline_curve",
+        "layout": ("bosch_inline_map" if is_map
+                   else "bosch_variant_map" if is_variant else "bosch_inline_curve"),
         "orientation": "columns",
         "secondary_axis": [],
         "secondary_axis_offset": None,
@@ -973,8 +1050,9 @@ def _bosch_limiter_result(o, s):
         "copy_offsets": [o["values_offset"]],
     }
     graph = {
-        "row_index": nx - 1,
-        "row_axis_value": o["pressure"][-1] if is_map else None,
+        "row_index": shown,
+        "row_axis_value": (o["pressure"][-1] if is_map
+                           else o["variants"][shown] if is_variant else None),
         "points": points,
         "curves": curves,
         "range": {
@@ -1042,7 +1120,8 @@ def detect_bosch_pressure_torque_limiters(ori, stage):
         if off < last_end:
             continue
         for layout, reader in ((l, r) for l in BOSCH_LAYOUTS
-                               for r in (read_pressure_torque_map, read_torque_curve)):
+                               for r in (read_pressure_torque_map, read_variant_torque_map,
+                                         read_torque_curve)):
             o = reader(ori, off, layout)
             if not o or not has_change(diffs, off, o["end"]):
                 continue
@@ -1080,6 +1159,8 @@ def find_bosch_limiters(data):
             item = None
             if 2 <= w <= _BOSCH_MAX_X and i + 1 < count and 8 <= words[i + 1] <= _BOSCH_MAX_Y:
                 item = read_pressure_torque_map(data, off, layout)
+            if item is None and 8 <= w <= _BOSCH_MAX_Y and i + 1 < count and 2 <= words[i + 1] <= _BOSCH_MAX_VARIANTS:
+                item = read_variant_torque_map(data, off, layout)
             if item is None and 8 <= w <= _BOSCH_MAX_Y:
                 item = read_torque_curve(data, off, layout)
             if item is None:
@@ -1089,14 +1170,16 @@ def find_bosch_limiters(data):
             if key in found:
                 found[key]["copies"] += 1
                 continue
-            row = item["rows"][-1]
+            # Pressure maps: the sea-level row. Variant maps: the strongest variant.
+            row = (max(item["rows"], key=max) if item["kind"] == "variant_map"
+                   else item["rows"][-1])
             points = [(rpm, v * BOSCH_NM_PER_COUNT) for rpm, v in zip(item["rpm"], row)
                       if GRAPH_RPM_MIN <= rpm <= GRAPH_RPM_MAX]
             if len(points) < 6:
                 continue
             peak_rpm, peak_nm = max(points, key=lambda p: p[1])
             nms = [nm for _, nm in points]
-            removed = item["kind"] == "map" and all(abs(nm - 1000) < 0.5 for nm in nms)
+            removed = item["kind"] != "curve" and all(abs(nm - 1000) < 0.5 for nm in nms)
             # Without a second file, only keep what is shaped like an engine
             # torque limit: rises from idle to a 100-900 Nm peak at
             # 1500-4500 RPM, then falls away towards the top.
@@ -1111,6 +1194,7 @@ def find_bosch_limiters(data):
                 "kind": item["kind"],
                 "ecu_family": layout["family"],
                 "pressure_hpa": item["pressure"][-1] if item["pressure"] else None,
+                "variants": len(item["rows"]) if item["kind"] == "variant_map" else None,
                 "peak_nm": round(peak_nm, 1),
                 "peak_rpm": int(peak_rpm),
                 # A flat 1000 Nm line is how tunes switch a limiter off
@@ -1118,7 +1202,7 @@ def find_bosch_limiters(data):
                 "copies": 1,
             }
     # Pressure maps first (the main engine-protection limiter), then curves
-    return sorted(found.values(), key=lambda r: (r["kind"] != "map", r["removed"], -r["peak_nm"]))
+    return sorted(found.values(), key=lambda r: (r["kind"] == "curve", r["removed"], -r["peak_nm"]))
 
 
 def describe_limiter(r):
@@ -1126,6 +1210,10 @@ def describe_limiter(r):
     if c["layout"] == "bosch_inline_map":
         text = (f"{c['rows']} × {c['columns']} pressure × RPM map at "
                 f"0x{c['table_offset']:X}; {r['graph']['row_axis_value']} hPa row shown")
+    elif c["layout"] == "bosch_variant_map":
+        text = (f"{c['columns']}-point RPM map with {c['rows']} coding variants at "
+                f"0x{c['table_offset']:X}; variant {r['graph']['row_axis_value']} shown "
+                "(the coding decides which one a car uses)")
     else:
         text = f"{c['columns']}-point RPM curve at 0x{c['table_offset']:X}"
     if c["copies"] > 1:
@@ -1513,6 +1601,8 @@ def analyse(ori, stage, ori_name="", stage_name=""):
             preferred_label=(
                 "Bosch torque limiter (EngPrt_trqLimP_MAP)"
                 if main["candidate"]["layout"] == "bosch_inline_map"
+                else "Bosch torque limiter (RPM × coding variant)"
+                if main["candidate"]["layout"] == "bosch_variant_map"
                 else "Bosch torque limit curve"
             ),
             preferred_note=describe_limiter(main),
