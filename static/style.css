@@ -21,7 +21,7 @@
   --green: #a3be8c;
   --red: #bf616a;
   --radius: 12px;
-  --font: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.7);
   --header-line: rgba(136, 192, 208, 0.16);
   /* see-through: the matrix rain shows behind the frosted panels */
@@ -29,7 +29,16 @@
   --glass: rgba(46, 52, 64, 0.28);
   --glass-deep: rgba(0, 0, 0, 0.55);
   --glass-edge: rgba(236, 239, 244, 0.16);
-  --glass-blur: blur(10px) saturate(1.8);
+  /* Light enough blur that the rain still reads as rain through the glass */
+  --glass-blur: blur(4px) saturate(1.4);
+  /* Inner boxes are see-through too; graph backgrounds less so, to keep lines clear */
+  --well: rgba(11, 13, 17, 0.45);
+  --well-graph: rgba(11, 13, 17, 0.78);
+  --glass-border: var(--glass-edge);
+  /* Graph lines: original vs modified, told apart in both themes */
+  --series-ori: var(--blue);
+  --series-mod: var(--green);
+  --rain-opacity: 0.6;
   --wash: rgba(236, 239, 244, 0.06);
   --wash-text: #ffffff;
   --hairline: var(--hairline);
@@ -59,10 +68,17 @@
     --red: #a3404a;
     --shadow: 0 24px 48px -28px rgba(46, 52, 64, 0.35);
     --header-line: rgba(71, 101, 136, 0.2);
-    --glass-top: rgba(247, 248, 250, 0.62);
-    --glass: rgba(242, 244, 248, 0.55);
+    --glass-top: rgba(247, 248, 250, 0.5);
+    --glass: rgba(242, 244, 248, 0.42);
     --glass-deep: rgba(229, 233, 240, 0.7);
-    --glass-edge: rgba(255, 255, 255, 0.7);
+    --glass-edge: rgba(255, 255, 255, 0.85);
+    --glass-border: rgba(46, 52, 64, 0.14);
+    /* orange original, navy modified: two blues looked the same */
+    --series-ori: #b0562a;
+    --series-mod: #2e4a72;
+    --rain-opacity: 0.95;
+    --well: rgba(242, 244, 248, 0.38);
+    --well-graph: rgba(242, 244, 248, 0.82);
     --wash: rgba(46, 52, 64, 0.05);
     --wash-text: #2e3440;
     --hairline: rgba(46, 52, 64, 0.16);
@@ -89,10 +105,17 @@
   --red: #a3404a;
   --shadow: 0 24px 48px -28px rgba(46, 52, 64, 0.35);
   --header-line: rgba(71, 101, 136, 0.2);
-  --glass-top: rgba(247, 248, 250, 0.62);
-  --glass: rgba(242, 244, 248, 0.55);
+  --glass-top: rgba(247, 248, 250, 0.5);
+  --glass: rgba(242, 244, 248, 0.42);
   --glass-deep: rgba(229, 233, 240, 0.7);
-  --glass-edge: rgba(255, 255, 255, 0.7);
+  --glass-edge: rgba(255, 255, 255, 0.85);
+  --glass-border: rgba(46, 52, 64, 0.14);
+  /* orange original, navy modified: two blues looked the same */
+  --series-ori: #b0562a;
+  --series-mod: #2e4a72;
+  --rain-opacity: 0.95;
+  --well: rgba(242, 244, 248, 0.38);
+  --well-graph: rgba(242, 244, 248, 0.82);
   --wash: rgba(46, 52, 64, 0.05);
   --wash-text: #2e3440;
   --hairline: rgba(46, 52, 64, 0.16);
@@ -405,7 +428,7 @@ main {
   padding: 22px;
   border: 1px dashed var(--border);
   border-radius: 10px;
-  background: var(--bg);
+  background: var(--well);
   cursor: pointer;
   transition: border-color 120ms ease, background 120ms ease;
 }
@@ -445,11 +468,11 @@ main {
 }
 
 .upload-label .dot.ori {
-  background: var(--blue);
+  background: var(--series-ori);
 }
 
 .upload-label .dot.stage {
-  background: var(--green);
+  background: var(--series-mod);
 }
 
 /* The browser's own filename is hidden; .file-name below shows it instead */
@@ -674,11 +697,11 @@ input[type="file"]:focus-visible {
 }
 
 .ori-line {
-  background: var(--blue);
+  background: var(--series-ori);
 }
 
 .stage-line {
-  background: var(--green);
+  background: var(--series-mod);
 }
 
 .map-selector-wrap {
@@ -721,7 +744,7 @@ input[type="file"]:focus-visible {
   padding: 10px 0 4px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg);
+  background: var(--well-graph);
 }
 
 /* The torque chart only; other SVGs (like the star border) size themselves */
@@ -757,12 +780,12 @@ input[type="file"]:focus-visible {
 }
 
 .stage-area-top {
-  stop-color: var(--green);
+  stop-color: var(--series-mod);
   stop-opacity: 0.22;
 }
 
 .stage-area-bottom {
-  stop-color: var(--green);
+  stop-color: var(--series-mod);
   stop-opacity: 0;
 }
 
@@ -775,12 +798,12 @@ input[type="file"]:focus-visible {
 }
 
 .ori-path {
-  stroke: var(--blue);
+  stroke: var(--series-ori);
 }
 
 .stage-path {
-  stroke: var(--green);
-  filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--green) 35%, transparent));
+  stroke: var(--series-mod);
+  filter: drop-shadow(0 4px 10px color-mix(in srgb, var(--series-mod) 35%, transparent));
 }
 
 .point {
@@ -789,11 +812,11 @@ input[type="file"]:focus-visible {
 }
 
 .ori-point {
-  fill: var(--blue);
+  fill: var(--series-ori);
 }
 
 .stage-point {
-  fill: var(--green);
+  fill: var(--series-mod);
 }
 
 .review-title {
@@ -872,7 +895,7 @@ td.gain-down {
   padding: 12px 14px 12px 38px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--well);
   font-size: 14px;
 }
 
@@ -1099,7 +1122,7 @@ td.gain-down {
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg);
+  background: var(--well);
 }
 
 .fg-seg-button {
@@ -1184,7 +1207,7 @@ td.gain-down {
 .fg-canvas-wrap {
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--bg);
+  background: var(--well-graph);
   overflow: hidden;
 }
 
@@ -1314,7 +1337,7 @@ td.gain-down {
   display: block;
   width: 100%;
   height: 100%;
-  opacity: 0.6;
+  opacity: var(--rain-opacity, 0.6);
   pointer-events: none;
 }
 
@@ -1327,7 +1350,7 @@ td.gain-down {
 
 .panel,
 .stat {
-  border-color: var(--glass-edge);
+  border-color: var(--glass-border, var(--glass-edge));
   box-shadow: inset 0 1px 0 var(--glass-edge), var(--shadow);
 }
 
@@ -1337,6 +1360,8 @@ td.gain-down {
     --glass-top: var(--panel-light);
     --glass: var(--panel);
     --glass-deep: var(--bg);
+    --well: var(--bg);
+    --well-graph: var(--bg);
   }
 
   .panel,
@@ -1409,4 +1434,23 @@ td.gain-down {
 /* the smallest phones: drop the button's arrow so everything still fits */
 @media (max-width: 380px) {
   .site-button svg { display: none; }
+}
+
+/* ---------- TRIAL (2026-12-13): no borders on the boxes ----------
+   Delete this block to bring them back. Fields and buttons keep theirs. */
+.panel,
+.stat,
+.beta-box,
+.upload-box,
+.chart-wrap,
+.table-wrap,
+.fg-canvas-wrap,
+.fg-segment,
+.changes-list li {
+  border-color: transparent !important;
+}
+
+.panel,
+.stat {
+  box-shadow: var(--shadow);
 }

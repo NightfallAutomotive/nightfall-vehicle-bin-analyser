@@ -76,7 +76,7 @@ window.fileGraph = (() => {
         const css = getComputedStyle(document.documentElement);
         const get = name => css.getPropertyValue(name).trim();
         return {
-            blue: get("--blue"), green: get("--green"), red: get("--red"), cyan: get("--cyan"),
+            ori: get("--series-ori") || get("--blue"), mod: get("--series-mod") || get("--green"), red: get("--red"), cyan: get("--cyan"),
             border: get("--border"), dim: get("--dim"), muted: get("--muted"),
             font: get("--font") || "system-ui, sans-serif",
         };
@@ -634,10 +634,10 @@ window.fileGraph = (() => {
 
         const lines = files.mod
             ? [
-                { name: "ori", bytes: new Uint8Array(first), colour: "blue" },
-                { name: "mod", bytes: new Uint8Array(second), colour: "green" },
+                { name: "ori", bytes: new Uint8Array(first), colour: "ori" },
+                { name: "mod", bytes: new Uint8Array(second), colour: "mod" },
             ]
-            : [{ name: "file", bytes: new Uint8Array(first), colour: "green" }];
+            : [{ name: "file", bytes: new Uint8Array(first), colour: "mod" }];
 
         const total = Math.max(...lines.map(line => Math.floor(line.bytes.length / 2)));
         if (total < 2) {
