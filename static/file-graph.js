@@ -24,6 +24,7 @@ window.fileGraph = (() => {
     const spanLabel = $("fg-span");
     const legendOri = $("fg-legend-ori");
     const legendMod = $("fg-legend-mod");
+    const jumps = $("fg-jumps");
 
     const COMPARE_NOTE = note.textContent;
     const READOUT_HINT = readout.textContent;
@@ -288,12 +289,15 @@ window.fileGraph = (() => {
 
     function changeText(r, n) {
         const of = state.capped ? `the first ${state.regions.length.toLocaleString()}` : state.regions.length.toLocaleString();
-        return `Change ${(n + 1).toLocaleString()} of ${of} · ${hex(r.offset)} · ${plural(r.length, "byte")}`;
+        const name = state.names.get(n);
+        return `${name ? name + " · " : ""}Change ${(n + 1).toLocaleString()} of ${of} · ${hex(r.offset)} · ${plural(r.length, "byte")}`;
     }
 
     function updateLabels() {
         const { regions, change, start, span, total } = state;
-        if (!regions.length) {
+        if (state.label) {
+            position.textContent = state.label;
+        } else if (!regions.length) {
             position.textContent = state.compared ? "No changes to show" : `${hex(start * 2)} to ${hex((start + span) * 2 - 1)}`;
         } else if (change >= 0) {
             position.textContent = changeText(regions[change], change);
@@ -307,6 +311,9 @@ window.fileGraph = (() => {
         spanLabel.textContent = plural(span * 2, "byte");
         zoomIn.disabled = span <= Math.min(MIN_SPAN, total);
         zoomOut.disabled = span >= total;
+        for (const button of jumps.children) {
+            button.setAttribute("aria-current", String(button.dataset.index === String(state.activeJump)));
+        }
         loHi.setAttribute("aria-pressed", String(!state.big));
         hiLo.setAttribute("aria-pressed", String(state.big));
 
@@ -342,6 +349,9 @@ window.fileGraph = (() => {
     const centre = () => state.start + state.span / 2;
 
     function setView(start, span) {
+        // Moving anywhere drops the name of the last jump; jumpTo sets it again
+        state.label = null;
+        state.activeJump = null;
         state.span = clamp(Math.round(span), Math.min(MIN_SPAN, state.total), state.total);
         state.start = clamp(Math.round(start), 0, state.total - state.span);
         draw();
@@ -360,6 +370,104 @@ window.fileGraph = (() => {
         let span = CLOSE_UP_SPAN;
         while (span < (r.w1 - r.w0) * 3) span *= 2;
         centreOn((r.w0 + r.w1) / 2, span);
+    }
+
+    // ---------- Jumping to what the analyser recognised ----------
+
+    // The first change area overlapping bytes [offset, offset + length), or -1
+    function regionIn(offset, length = 1) {
+        const { regions } = state;
+        let lo = 0, hi = regions.length;
+        while (lo < hi) {   // first area ending after offset
+            const mid = (lo + hi) >> 1;
+            if (regions[mid].offset + regions[mid].length <= offset) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo < regions.length && regions[lo].offset < offset + length ? lo : -1;
+    }
+
+    // [{ name, stops: [{ change, offset }] }] from the analysis result
+    function findTargets(result) {
+        const changes = result.changes || {};
+        const groups = [];
+        const add = (name, many, offsets, length = 1) => {
+            const stops = [];
+            const seen = new Set();
+            for (const offset of offsets) {
+                if (!Number.isFinite(offset) || offset < 0 || offset / 2 >= state.total) continue;
+                const change = regionIn(offset, length);
+                // One stop per change area: a fault table is hundreds of entries in a row
+                const key = change >= 0 ? `c${change}` : `o${offset}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+                stops.push({ change, offset });
+            }
+            if (stops.length) groups.push({ name, many, stops: stops.sort((a, b) => a.offset - b.offset), next: 0 });
+        };
+
+        const candidate = result.candidate;
+        if (["torque_limiter", "quantity_limiter"].includes(result.map_type) && candidate) {
+            const offsets = candidate.copy_offsets?.length ? candidate.copy_offsets : [candidate.table_offset];
+            // The whole map: its first cells are often left as they were
+            const cells = (candidate.rows || 1) * (candidate.columns || 1);
+            add(...(result.map_type === "quantity_limiter"
+                ? ["Fuel limiter", "Fuel limiters"] : ["Torque limiter", "Torque limiters"]), offsets, 2 * cells);
+        } else if (result.patterns?.limiters?.length) {
+            add("Torque limiter", "Torque limiters", result.patterns.limiters.map(l => l.offset));
+        }
+        add("Speed limit", "Speed limits", (changes.speed_limits || []).map(s => s.offset), 2);
+        if (changes.faults?.fault_checks_off) add("Fault checks", "Fault checks", changes.faults.offsets || [], 2);
+        add("Switch", "Switches", (changes.switches || []).map(s => s.offset));
+        return groups;
+    }
+
+    function jumpTo(index) {
+        const group = state.targets[index];
+        const stop = group.stops[group.next];
+        const place = group.stops.length > 1 ? ` ${group.next + 1} of ${group.stops.length}` : "";
+        group.next = (group.next + 1) % group.stops.length;
+
+        if (stop.change >= 0) {
+            goToChange(stop.change);
+        } else {
+            state.change = -1;
+            state.hover = null;
+            centreOn(stop.offset / 2, CLOSE_UP_SPAN);
+        }
+        state.activeJump = index;
+        state.label = `${group.name}${place} · ${hex(stop.offset)}` +
+            (stop.change >= 0 ? ` · change ${(stop.change + 1).toLocaleString()} of ${state.regions.length.toLocaleString()}` : "");
+        updateJumpButton(index);
+        draw();
+    }
+
+    function updateJumpButton(index) {
+        const group = state.targets[index];
+        const button = jumps.children[index];
+        const count = group.stops.length;
+        button.textContent = count > 1 ? `${group.many} (${count})` : group.name;
+        button.title = count > 1 ? "Click again for the next one" : "";
+    }
+
+    function showTargets(result) {
+        state.targets = findTargets(result);
+        // Name the change areas, so Previous / Next say what they are too
+        state.names = new Map();
+        for (const group of state.targets) {
+            for (const stop of group.stops) {
+                if (stop.change >= 0 && !state.names.has(stop.change)) state.names.set(stop.change, group.name);
+            }
+        }
+        jumps.replaceChildren(...state.targets.map((group, index) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "fg-jump";
+            button.dataset.index = String(index);
+            button.addEventListener("click", () => jumpTo(index));
+            return button;
+        }));
+        state.targets.forEach((_, index) => updateJumpButton(index));
+        jumps.hidden = !state.targets.length;
     }
 
     function step(direction) {
@@ -557,10 +665,14 @@ window.fileGraph = (() => {
             capped: (changes.changed_regions || 0) > regions.length,
             big: endian === "big",
             start: 0, span: total, change: -1, hover: null,
+            targets: [], names: new Map(), label: null, activeJump: null,
         };
         panel.hidden = false;
+        showTargets(result);
 
-        if (regions.length) goToChange(0);
+        // Open on the most interesting thing: the first recognised change
+        if (state.targets.length) jumpTo(0);
+        else if (regions.length) goToChange(0);
         else setView(0, total);
     }
 

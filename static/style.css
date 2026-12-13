@@ -1131,6 +1131,56 @@ td.gain-down {
   outline-offset: 2px;
 }
 
+/* Jump to: one button per kind of change the analyser recognised */
+.fg-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.fg-jump {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--red) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 100ms var(--ease-out);
+}
+
+.fg-jump:active {
+  transform: scale(0.97);
+}
+
+.fg-jump[aria-current="true"] {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 24%, transparent);
+}
+
+.fg-jump:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fg-jump:hover {
+    border-color: var(--red);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fg-jump {
+    transition: none;
+  }
+}
+
 .fg-canvas-wrap {
   border: 1px solid var(--border);
   border-radius: 10px;
