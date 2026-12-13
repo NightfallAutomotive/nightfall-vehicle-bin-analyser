@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 from analyzer import changed_regions, find_bosch_limiters
+from obd import find_codes
 
 # Bosch software numbers ("1037" + 6 digits). A modified file keeps the
 # number of the original it was made from.
@@ -28,7 +29,11 @@ SOFTWARE_ID_RE = re.compile(rb"1037\d{6}")
 #   DFES_Cls      u8   fault class (0-15); 0 means it never stores a code
 #   DTC table     u16  the fault code each check reports
 FAULT_MASK_OFF = 0xFFFF
+# Codes listed in a summary line before "and N more"
+MAX_CODES_IN_LINE = 6
 FAULT_CLASS_MAX = 15
+# Neighbouring classes can be a little higher (BMW uses 19 for some checks)
+FAULT_TABLE_MAX = 31
 
 # Speed limits are stored in 0.01 km/h (BMW) or 1/128 km/h (VAG). A tune that
 # removes the limiter sets several of them to one common, much higher value.
@@ -59,7 +64,7 @@ def software_ids(data):
 def _small_byte_table(data, off, radius=8):
     """True if the bytes around off all look like fault classes."""
     lo, hi = max(0, off - radius), min(len(data), off + radius + 1)
-    return all(b <= FAULT_CLASS_MAX for b in data[lo:hi])
+    return all(b <= FAULT_TABLE_MAX for b in data[lo:hi])
 
 
 def _bmw_fault_codes(ori, masks, classes, shift):
@@ -159,6 +164,21 @@ def fault_changes(ori, mod):
             result["codes"] = found["codes"]
             result["code_format"] = found["format"]
             result["fault_checks_total"] = found["fault_checks_total"]
+
+    # The standard OBD codes of the checks switched off, and the emission
+    # systems they belong to (EGR, DPF, AdBlue, swirl flaps)
+    result["obd_codes"], result["systems"] = [], []
+    tries = []
+    if masks and (verified or len(masks) >= FAULT_MIN_UNVERIFIED):
+        tries.append((masks, 2))
+    if len(aligned or classes) >= FAULT_MIN_UNVERIFIED or (verified and aligned):
+        tries.append((aligned or classes, 1))
+    # Some software has half its checks disabled as standard, so a tune
+    # changes only some masks but clears every class: keep the better find
+    found = [f for f in (find_codes(ori, entries, width) for entries, width in tries) if f]
+    if found:
+        best = max(found, key=lambda f: f["score"])
+        result["obd_codes"], result["systems"] = best["codes"], best["systems"]
     return result
 
 
@@ -258,6 +278,16 @@ def describe_changes(ori, mod):
         summary.append(
             f"Fault checks switched off: {faults['disabled_masks']} checks disabled "
             f"and {faults['cleared_classes']} fault classes cleared"
+        )
+    # Which emission systems the switched-off checks belong to, from their
+    # standard OBD codes
+    for system in faults["systems"]:
+        codes = system["codes"]
+        shown = ", ".join(codes[:MAX_CODES_IN_LINE])
+        more = len(codes) - MAX_CODES_IN_LINE
+        summary.append(
+            f"{system['label']} fault codes switched off: {shown}"
+            + (f" and {more} more" if more > 0 else "")
         )
     # One line per new top speed, however the limits are split up
     by_speed = {}

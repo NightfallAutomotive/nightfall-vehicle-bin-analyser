@@ -360,8 +360,9 @@ function renderChanges(result) {
         }
 
         const faults = changes.faults || {};
-        if (faults.codes?.length) {
-            faults.codes.forEach(({ code, checks }) => {
+        const shownCodes = faults.codes?.length ? faults.codes : faults.obd_codes || [];
+        if (shownCodes.length) {
+            shownCodes.forEach(({ code, checks }) => {
                 const chip = document.createElement("span");
                 chip.className = "chip";
                 chip.textContent = code;
@@ -372,8 +373,9 @@ function renderChanges(result) {
                 }
                 chips.appendChild(chip);
             });
-            codeNote.textContent =
-                "BMW fault codes as stored in the ECU; ×N means N fault checks report that code.";
+            codeNote.textContent = faults.codes?.length
+                ? "BMW fault codes as stored in the ECU; ×N means N fault checks report that code."
+                : "Standard OBD fault codes of the checks switched off; ×N means N fault checks report that code.";
             codesBox.hidden = false;
         } else if (faults.disabled_masks || faults.cleared_classes) {
             codeNote.textContent =
