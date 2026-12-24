@@ -916,6 +916,7 @@ td.gain-down {
 .changes-list li.is-speed { --accent: var(--purple); }
 .changes-list li.is-torque { --accent: var(--green); }
 .changes-list li.is-switch { --accent: var(--blue); }
+.changes-list li.is-known { --accent: var(--cyan); }
 .changes-list li.is-muted { --accent: var(--dim); color: var(--muted); }
 
 .sub-title {

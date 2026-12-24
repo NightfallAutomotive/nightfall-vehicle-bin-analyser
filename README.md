@@ -72,7 +72,30 @@ VINs or customer names are copied:
     python build_library.py "/path/to/WinOLS Database"
 
 Only add reads you know are stock: a car that was tuned before it was read
-gives a misleading original.
+gives a misleading original. For a folder of reads you have checked, use
+`--confirmed`: every file in it is taken, Bosch or not.
+
+    python build_library.py "/path/to/ORI Check/Confirmed" --confirmed
+
+Files without a Bosch software number (Continental/Siemens SID, Delphi,
+Denso...) are stored as `nosw_<size>_<hash>.bin` and found by their contents:
+the same-size stock file that differs in at most 8% of the bytes.
+
+### Known tunes (the "modded database")
+
+`tools/build_edit_db.py` records what every labelled tune in a job folder
+changed in its original (`1 ORI - …` plus `2 VERn [Stage 1 + EGR off] - …`
+files), keyed by the original's hash, in `library/known_edits.json.gz`:
+
+    python tools/build_edit_db.py "/path/to/Ready to Database"
+
+Whenever a file is compared with one of those originals (uploaded with it,
+or found in the library), it is checked against each known tune: "Identical
+to a known tune for this software: Stage 1 + EGR off", or "Contains the
+changes of a known tune: DPF/FAP off, 98% of its changes present". Only
+labels, byte positions and values are stored, no file or customer names.
+By default only originals already in the library are used; run it again
+after adding originals or tunes.
 
 When someone uploads an original together with a modified file, the original
 is also saved, in `library/uploads`, so that software can be checked on its
