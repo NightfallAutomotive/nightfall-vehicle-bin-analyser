@@ -6,6 +6,12 @@ content hash, so no registration, VIN or customer name is carried over.
 
     python build_library.py "/path/to/WinOLS Database"
     python build_library.py "/path/to/WinOLS Database" --library /srv/library --dry-run
+    python build_library.py "/path/to/ORI Check/Confirmed" --confirmed
+
+--confirmed takes every file in the folder (any name or extension), for a
+folder of reads you have checked are stock. Files without a Bosch software
+number are added too, named nosw_<size>_<hash>.bin; the analyser matches
+those by contents.
 
 The library folder defaults to NIGHTFALL_ORI_LIBRARY, or ./library. Only
 add reads you know are stock: a car that was tuned before it was read gives
@@ -24,6 +30,12 @@ ORIGINAL_FOLDERS = ("00 - ORI", "99 - BACKUP")
 MIN_SIZE = 256 * 1024
 
 
+def confirmed_candidates(source):
+    for path in sorted(Path(source).rglob("*")):
+        if path.is_file() and path.stat().st_size >= MIN_SIZE and "eeprom" not in path.name.lower():
+            yield path
+
+
 def candidates(source):
     for path in sorted(Path(source).rglob("*.bin")):
         if not any(part in ORIGINAL_FOLDERS for part in path.parts):
@@ -39,6 +51,8 @@ def main():
     parser.add_argument("--library", default=os.environ.get("NIGHTFALL_ORI_LIBRARY") or DEFAULT_LIBRARY,
                         help="library folder to copy into")
     parser.add_argument("--dry-run", action="store_true", help="list what would be copied")
+    parser.add_argument("--confirmed", action="store_true",
+                        help="the folder holds only checked stock reads: take every file, Bosch or not")
     args = parser.parse_args()
 
     library = Path(args.library)
@@ -47,13 +61,17 @@ def main():
 
     added = skipped = no_id = 0
     seen = set()
-    for path in candidates(args.source):
+    for path in (confirmed_candidates if args.confirmed else candidates)(args.source):
         data = path.read_bytes()
         ids = software_ids(data)
-        if not ids:
+        digest = hashlib.sha1(data).hexdigest()[:10]
+        if ids:
+            target = library / f"{ids[0]}_{digest}.bin"
+        elif args.confirmed:
+            target = library / f"nosw_{len(data)}_{digest}.bin"
+        else:
             no_id += 1
             continue
-        target = library / f"{ids[0]}_{hashlib.sha1(data).hexdigest()[:10]}.bin"
         if target.exists() or target.name in seen:
             skipped += 1
             continue

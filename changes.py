@@ -16,7 +16,7 @@ import threading
 from collections import Counter
 from pathlib import Path
 
-from analyzer import changed_regions, find_bosch_limiters
+from analyzer import changed_offsets, changed_regions, find_bosch_limiters
 from obd import find_codes
 
 # Bosch software numbers ("1037" + 6 digits). A modified file keeps the
@@ -51,6 +51,22 @@ FAULT_MIN_UNVERIFIED = 10
 MAX_GRAPH_REGIONS = 5000
 
 DEFAULT_LIBRARY = Path(__file__).parent / "library"
+# Matching by contents (files without a Bosch software number): a tune
+# changes a few percent of a file, another software version far more
+SIMILAR_MAX_SHARE = 0.08
+SAMPLE_CHUNKS = 256
+SAMPLE_SIZE = 1024
+SAMPLE_MIN_EQUAL = 0.7
+
+
+def sample_equal_share(a, b):
+    """Share of evenly spaced sample blocks that are equal in both files:
+    a cheap first test before counting every changed byte."""
+    step = max(SAMPLE_SIZE, len(a) // SAMPLE_CHUNKS)
+    offsets = range(0, len(a) - SAMPLE_SIZE + 1, step)
+    if not offsets:
+        return 1.0 if a == b else 0.0
+    return sum(a[o:o + SAMPLE_SIZE] == b[o:o + SAMPLE_SIZE] for o in offsets) / len(offsets)
 
 
 def software_ids(data):
@@ -369,21 +385,46 @@ class OriLibrary:
         self.folder = Path(folder or os.environ.get("NIGHTFALL_ORI_LIBRARY") or DEFAULT_LIBRARY)
         self.uploads = self.folder / "uploads"
         self._index = None
+        self._by_size = None
         self._lock = threading.Lock()
 
     def _is_upload(self, path):
         return self.uploads in path.parents
 
     def _build(self):
-        index = {}
+        index, by_size = {}, {}
         if self.folder.is_dir():
             for path in sorted(self.folder.rglob("*")):
-                if not path.is_file() or path.stat().st_size < self.MIN_SIZE:
+                if not path.is_file() or path.stat().st_size < self.MIN_SIZE or path.suffix in (".gz", ".part"):
                     continue
                 data = path.read_bytes()
-                for sw in software_ids(data)[:3]:
+                ids = software_ids(data)
+                for sw in ids[:3]:
                     index.setdefault(sw, []).append(path)
+                if not ids:
+                    by_size.setdefault(len(data), []).append(path)
         self._index = index
+        self._by_size = by_size
+
+    def _find_by_contents(self, data, paths):
+        """For files without a Bosch software number (Siemens/Continental,
+        Delphi, Denso...): the same-size stock file that differs least, if it
+        differs in at most SIMILAR_MAX_SHARE of the bytes."""
+        best = None
+        for path in paths:
+            try:
+                ref = path.read_bytes()
+            except FileNotFoundError:
+                continue
+            if len(ref) != len(data) or sample_equal_share(ref, data) < SAMPLE_MIN_EQUAL:
+                continue
+            differing = sum(1 for _ in changed_offsets(ref, data))
+            if differing > len(data) * SIMILAR_MAX_SHARE:
+                continue
+            rank = (self._is_upload(path), differing)
+            if best is None or rank < best[0]:
+                best = (rank, path, ref)
+        return best
 
     def find(self, data):
         """Return (path, software id, original bytes) for the closest stock
@@ -393,8 +434,13 @@ class OriLibrary:
             if self._index is None:
                 self._build()
             index = {sw: list(paths) for sw, paths in self._index.items()}
+            same_size = list(self._by_size.get(len(data), []))
+        ids = software_ids(data)
+        if not ids:
+            found = self._find_by_contents(data, same_size)
+            return (found[1], None, found[2]) if found else None
         best = None
-        for sw in software_ids(data):
+        for sw in ids:
             for path in index.get(sw, []):
                 # Files can be deleted by hand while the server runs
                 try:
@@ -445,7 +491,7 @@ def file_hash(data):
 
 # ---------- Entry point for one uploaded file ----------
 
-def analyse_single(data, name="", library=None):
+def analyse_single(data, name="", library=None, known=None):
     """Work out what was done to a file uploaded on its own.
 
     Compares it with the stock original for its software number when the
@@ -454,13 +500,22 @@ def analyse_single(data, name="", library=None):
     from analyzer import ANALYSER_VERSION, analyse
     from calibration_definitions_v3 import identify_profile
 
+    from known_edits import KnownEdits
+
     library = library or OriLibrary()
+    known = known or KnownEdits(library.folder)
     ids = software_ids(data)
     match = library.find(data)
 
     if match:
         path, sw, ref = match
-        comparison = {"mode": "library", "software": sw, "reference": path.name}
+        if sw:
+            comparison = {"mode": "library", "software": sw, "reference": path.name}
+            what = f"the stock original for software {sw}"
+        else:
+            same = 1 - sum(1 for _ in changed_offsets(ref, data)) / len(data)
+            comparison = {"mode": "library_contents", "reference": path.name, "same_share": round(same, 4)}
+            what = "the closest stock original in the library"
         if ref == data:
             return {
                 "version": ANALYSER_VERSION,
@@ -468,7 +523,7 @@ def analyse_single(data, name="", library=None):
                 "ok": True,
                 "map_type": "unchanged",
                 "confidence": "n/a",
-                "message": f"This file is identical to the stock original for software {sw}.",
+                "message": f"This file is identical to {what}.",
                 "comparison": comparison,
                 "changes": describe_changes(ref, data),
                 "candidates": [],
@@ -477,6 +532,7 @@ def analyse_single(data, name="", library=None):
         result = analyse(ref, data, name, name)
         result["comparison"] = comparison
         result["changes"] = describe_changes(ref, data)
+        result["known_edits"] = known.match(ref, data)
         return result
 
     software = ids[0] if ids else None
