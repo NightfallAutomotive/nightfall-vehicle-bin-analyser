@@ -27,7 +27,12 @@ from pathlib import Path
 from analyzer import changed_offsets
 
 KNOWN_EDITS_FILE = "known_edits.json.gz"
-DB_VERSION = 1
+# Version 2 stores each original's tunes as one JSON string, unpacked only when that
+# original is used: a large database then costs about its unzipped size in memory,
+# not ten times that. Version 1 files (plain lists) are still read.
+DB_VERSION = 2
+READABLE_VERSIONS = (1, 2)
+UNPACKED_KEPT = 64
 # Share of a known tune's changed bytes that must hold its values here
 MATCH_FULL = 0.95
 MATCH_PARTIAL = 0.6
@@ -69,6 +74,7 @@ class KnownEdits:
         self.path = folder / KNOWN_EDITS_FILE
         self._data = None
         self._mtime = None
+        self._unpacked = {}
         self._lock = threading.Lock()
 
     def _load(self):
@@ -81,13 +87,22 @@ class KnownEdits:
             return
         with gzip.open(self.path, "rt", encoding="utf-8") as fh:
             db = json.load(fh)
-        self._data = db.get("originals", {}) if db.get("version") == DB_VERSION else {}
+        self._data = db.get("originals", {}) if db.get("version") in READABLE_VERSIONS else {}
+        self._unpacked = {}
         self._mtime = mtime
 
     def tunes_for(self, ori_hash):
         with self._lock:
             self._load()
-            return self._data.get(ori_hash, [])
+            tunes = self._data.get(ori_hash, [])
+            if isinstance(tunes, str):
+                if ori_hash not in self._unpacked:
+                    if len(self._unpacked) >= UNPACKED_KEPT:
+                        self._unpacked.pop(next(iter(self._unpacked)))
+                    self._unpacked[ori_hash] = json.loads(tunes)
+                tunes = self._unpacked[ori_hash]
+            return tunes
+
 
     def match(self, ori, mod):
         """Compare ``mod`` with every known tune of ``ori``.
@@ -130,6 +145,14 @@ class KnownEdits:
         matches = sorted(best.values(), key=lambda e: (-e["identical"], -e["share"], -e["changed_bytes"]))
         return {"known_tunes": len(tunes), "matches": matches[:MAX_LISTED],
                 "summary": [describe_match(m) for m in matches[:MAX_LISTED]]}
+
+
+def pack(tunes):
+    return json.dumps(tunes, separators=(",", ":"))
+
+
+def unpack(value):
+    return json.loads(value) if isinstance(value, str) else (value or [])
 
 
 def describe_match(m):

@@ -7,6 +7,7 @@ content hash, so no registration, VIN or customer name is carried over.
     python build_library.py "/path/to/WinOLS Database"
     python build_library.py "/path/to/WinOLS Database" --library /srv/library --dry-run
     python build_library.py "/path/to/ORI Check/Confirmed" --confirmed
+    python build_library.py "/path/to/Tuning_DB_BIN" --confirmed --match "*.Original"
 
 --confirmed takes every file in the folder (any name or extension), for a
 folder of reads you have checked are stock. Files without a Bosch software
@@ -30,8 +31,8 @@ ORIGINAL_FOLDERS = ("00 - ORI", "99 - BACKUP")
 MIN_SIZE = 256 * 1024
 
 
-def confirmed_candidates(source):
-    for path in sorted(Path(source).rglob("*")):
+def confirmed_candidates(source, match="*"):
+    for path in sorted(Path(source).rglob(match)):
         if path.is_file() and path.stat().st_size >= MIN_SIZE and "eeprom" not in path.name.lower():
             yield path
 
@@ -53,6 +54,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="list what would be copied")
     parser.add_argument("--confirmed", action="store_true",
                         help="the folder holds only checked stock reads: take every file, Bosch or not")
+    parser.add_argument("--match", default="*",
+                        help='with --confirmed, only files whose name matches, e.g. "*.Original" or "1 ORI - *"')
     args = parser.parse_args()
 
     library = Path(args.library)
@@ -61,7 +64,8 @@ def main():
 
     added = skipped = no_id = 0
     seen = set()
-    for path in (confirmed_candidates if args.confirmed else candidates)(args.source):
+    found = confirmed_candidates(args.source, args.match) if args.confirmed else candidates(args.source)
+    for path in found:
         data = path.read_bytes()
         ids = software_ids(data)
         digest = hashlib.sha1(data).hexdigest()[:10]

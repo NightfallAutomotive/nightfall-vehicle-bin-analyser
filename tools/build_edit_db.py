@@ -32,7 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from changes import DEFAULT_LIBRARY  # noqa: E402
-from known_edits import DB_VERSION, KNOWN_EDITS_FILE, edit_runs  # noqa: E402
+from known_edits import DB_VERSION, KNOWN_EDITS_FILE, READABLE_VERSIONS, edit_runs, pack, unpack  # noqa: E402
 
 LABEL_RE = re.compile(r"^2 VER\d+ \[(.+?)\] - ")
 TIDY = {"DPF-FAP off": "DPF/FAP off", "AdBlue-SCR off": "AdBlue/SCR off", "Lambda-O2-Cat off": "Lambda/O2/cat off"}
@@ -73,8 +73,8 @@ def main():
     if out.exists():
         with gzip.open(out, "rt", encoding="utf-8") as fh:
             old = json.load(fh)
-        if old.get("version") == DB_VERSION:
-            db = old
+        if old.get("version") in READABLE_VERSIONS:
+            db = {"version": DB_VERSION, "originals": old.get("originals", {})}
     allowed = None if args.all else library_hashes(args.library)
     if allowed is not None and not allowed:
         sys.exit(f"No originals in the library {args.library}: fill it first, or use --all.")
@@ -91,7 +91,7 @@ def main():
         if allowed is not None and h not in allowed:
             continue
         used += 1
-        tunes = db["originals"].setdefault(h, [])
+        tunes = unpack(db["originals"].get(h))
         known = {t["hash"] for t in tunes}
         for f in files:
             labels = labels_of(f.name)
@@ -110,15 +110,17 @@ def main():
             tunes.append({"hash": mh, "labels": labels, "changed_bytes": changed, "runs": runs})
             known.add(mh)
             added += 1
-        if not tunes:
-            del db["originals"][h]
+        if tunes:
+            db["originals"][h] = pack(tunes)
+        else:
+            db["originals"].pop(h, None)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".part")
     with gzip.open(tmp, "wt", encoding="utf-8") as fh:
         json.dump(db, fh, separators=(",", ":"))
     tmp.replace(out)
-    total = sum(len(t) for t in db["originals"].values())
+    total = sum(len(unpack(t)) for t in db["originals"].values())
     print(f"{jobs} jobs, {used} with an original in the library; {added} tunes added, {skipped} skipped "
           f"(same as the original, other size, duplicate or not a tune).")
     print(f"{out}: {len(db['originals'])} originals, {total} known tunes, {out.stat().st_size // 1024} KB")

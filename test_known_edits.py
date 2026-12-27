@@ -76,3 +76,18 @@ def test_library_matches_files_without_software_number_by_contents(tmp_path):
     result = analyse_single(tune, "x.bin", lib)
     assert result["comparison"]["mode"] == "library_contents"
     assert result["known_edits"]["summary"][0].startswith("Identical to a known tune for this software: Stage 1")
+
+
+def test_packed_database_round_trip(tmp_path):
+    import gzip
+    import json
+    from known_edits import pack
+    ori = bytes(range(256)) * 4
+    mod = bytearray(ori)
+    mod[100:110] = b"\xaa" * 10
+    tune = {"hash": sha1(bytes(mod)), "labels": ["Stage 1"], "changed_bytes": 10, "runs": edit_runs(ori, bytes(mod))}
+    with gzip.open(tmp_path / KNOWN_EDITS_FILE, "wt", encoding="utf-8") as fh:
+        json.dump({"version": DB_VERSION, "originals": {sha1(ori): pack([tune])}}, fh)
+    known = KnownEdits(tmp_path)
+    assert known.tunes_for(sha1(ori)) == [tune]
+    assert known.match(ori, bytes(mod))["matches"][0]["identical"]
