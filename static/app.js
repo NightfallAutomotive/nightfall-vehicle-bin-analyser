@@ -290,6 +290,9 @@ const COMPARISON_TEXT = {
     library: comparison =>
         `Compared with the stock original for software ${comparison.software}, ` +
         "found in the library.",
+    library_contents: comparison =>
+        "Compared with the closest stock original in the library, matched by its contents " +
+        `(${(comparison.same_share * 100).toFixed(1)}% identical), as the file has no Bosch software number.`,
 };
 
 
@@ -405,6 +408,11 @@ function renderChanges(result) {
     } else if (saved?.reason && saved.reason !== "not saved, as requested") {
         list.appendChild(listItem(`Your original was not added to the library: ${saved.reason}.`, "muted"));
     }
+
+    // Earlier labelled tunes of the same original that this file matches
+    (result.known_edits?.summary || []).forEach(line => {
+        list.appendChild(listItem(line, "known"));
+    });
 
     // One file with no original found: only what can be seen in the file itself
     (result.patterns?.findings || []).forEach(line => {

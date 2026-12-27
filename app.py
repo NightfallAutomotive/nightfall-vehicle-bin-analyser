@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from analyzer import ANALYSER_VERSION, analyse as analyse_bin
 from changes import OriLibrary, analyse_single, describe_changes
+from known_edits import KnownEdits
 
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -21,6 +22,8 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Stock originals used when only one file is uploaded
 LIBRARY = OriLibrary()
+# What earlier labelled tunes changed in those originals
+KNOWN = KnownEdits(LIBRARY.folder)
 
 # ECU flash reads are a few MB at most; refuse anything far bigger so a
 # public server can't be swamped
@@ -61,7 +64,7 @@ def analyse(
         # Only one file: find its original in the library, or fall back to
         # pattern checks
         if stage1 is None:
-            return JSONResponse(analyse_single(data, ori.filename or "", LIBRARY))
+            return JSONResponse(analyse_single(data, ori.filename or "", LIBRARY, KNOWN))
 
         modified = read_upload(stage1)
         result = analyse_bin(
@@ -72,6 +75,7 @@ def analyse(
         )
         result["comparison"] = {"mode": "original"}
         result["changes"] = describe_changes(data, modified)
+        result["known_edits"] = KNOWN.match(data, modified)
 
         # The page tells people their original is kept, and lets them opt
         # out. Identical files mean the "original" may not be one.
